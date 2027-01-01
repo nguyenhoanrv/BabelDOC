@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["font_core", "pipeline_stages", "py_bridge", "writer_core", "rtree_compat", "parser_core", "ir_codegen", "ir"]
+members = ["font_core", "pipeline_stages", "py_bridge", "writer_core", "rtree_compat", "parser_core", "ir_codegen", "ir", "engine"]
 [profile.fastopt]
 inherits = "release"
 incremental = true

@@ -1,0 +1,30 @@
+[package]
+name = "babeldoc-engine"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0"
+description = "The stages of BabelDOC as one Rust library, without Python"
+
+[features]
+# MuPDF, for what BabelDOC does with PyMuPDF: the PDF before the first and after the last stage, and pictures of pages
+mupdf = ["dep:mupdf", "dep:mupdf-sys", "dep:cc"]
+
+[dependencies]
+babeldoc-ir = { path = "../ir" }
+babeldoc-parser-core = { path = "../parser_core" }
+babeldoc-pipeline-stages = { path = "../pipeline_stages" }
+babeldoc-writer-core = { path = "../writer_core" }
+anyhow = "1"
+log = { workspace = true }
+regex = "=1.13.1"
+serde_json = { workspace = true }
+unicode-normalization = "0.1"
+mupdf = { version = "=0.8.0", default-features = false, features = ["base14-fonts", "img"], optional = true }
+# shim/subset.c names the version of MuPDF in it
+mupdf-sys = { version = "=0.8.0", default-features = false, optional = true }
+
+[build-dependencies]
+cc = { version = "1", optional = true }
+
+[dev-dependencies]
+sha2 = "=0.11.0"

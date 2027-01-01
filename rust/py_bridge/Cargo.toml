@@ -13,6 +13,8 @@ name = "_rust_il"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+anyhow = "1"
+babeldoc-engine = { path = "../engine" }
 babeldoc-ir = { path = "../ir" }
 babeldoc-pipeline-stages = { path = "../pipeline_stages" }
 babeldoc-writer-core = { path = "../writer_core" }
