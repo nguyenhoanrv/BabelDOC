@@ -45,6 +45,7 @@ mod hidden_text;
 pub mod mupdf;
 mod pipeline;
 mod render;
+#[cfg(feature = "mupdf")]
 mod to_unicode;
 pub mod translation;
 mod writing;

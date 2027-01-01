@@ -71,6 +71,7 @@ dependencies = [
  "babeldoc-writer-core",
  "cc",
  "log",
+ "lopdf",
  "mupdf",
  "mupdf-sys",
  "regex",

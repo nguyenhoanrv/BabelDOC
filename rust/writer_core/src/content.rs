@@ -9,7 +9,7 @@ use babeldoc_ir::{
     ParagraphTranslationOutcome, ParagraphTypesettingOutcome, PathOp, PdfMatrix, Point2D,
     RenderOrder, RenderScope, ScanDetectionCharacterPayload, ScanDetectionIrDocument,
     ScanDetectionIrPage, SourceRenderMode, StyleId, StylePool, StylesAndFormulasCharacterPayload,
-    TextClip, UnicodeDecodeStatus, WriterCharacterPayload, WriterIrDocument, WriterIrPage,
+    TextClip, TurnedGlyph, UnicodeDecodeStatus, WriterCharacterPayload, WriterIrDocument, WriterIrPage,
     WriterParagraph, WriterParagraphContent, XobjId, XrefId, collect_clips, collect_effective_ops,
     format_ctm_aware_op, matrix_bits, norm_f64_bits,
 };
@@ -304,10 +304,12 @@ struct RenderPage<'a> {
     rectangles: Vec<RectRef>,
     curves: Vec<CurveRef<'a>>,
     forms: Vec<FormRef<'a>>,
+    turned_glyphs: &'a [TurnedGlyph],
 }
 
 enum Unit<'a> {
     Character(CharacterRef<'a>),
+    Turned(&'a TurnedGlyph),
     Form(FormRef<'a>),
     Rectangle(RectRef),
     Curve(CurveRef<'a>),
@@ -1547,6 +1549,7 @@ fn writer_render_page<'a>(page: &'a WriterIrPage, o: &BuildOptions) -> Result<Re
         rectangles,
         curves,
         forms,
+        turned_glyphs: page.turned_glyphs(),
     })
 }
 
@@ -1611,6 +1614,7 @@ fn scan_render_page<'a>(page: &'a ScanDetectionIrPage) -> RenderPage<'a> {
         rectangles: Vec::new(),
         curves,
         forms,
+        turned_glyphs: &[],
     }
 }
 
@@ -1680,6 +1684,7 @@ fn layout_parser_render_page<'a>(
         rectangles: Vec::new(),
         curves,
         forms,
+        turned_glyphs: &[],
     }
 }
 
@@ -1760,6 +1765,7 @@ fn paragraph_finder_render_page<'a>(page: &'a ParagraphFinderIrPage) -> RenderPa
         rectangles: Vec::new(),
         curves,
         forms,
+        turned_glyphs: &[],
     }
 }
 
@@ -1776,6 +1782,16 @@ fn units<'a>(page: RenderPage<'a>, o: &BuildOptions) -> Vec<Ordered<'a>> {
                 sub,
                 scope,
                 unit: Unit::Character(c),
+            });
+        }
+        for glyph in page.turned_glyphs {
+            let (order, sub) = unpack_render_order(&glyph.render_order);
+            units.push(Ordered {
+                order,
+                layer: 0,
+                sub,
+                scope: glyph.scope.clone(),
+                unit: Unit::Turned(glyph),
             });
         }
     }
@@ -2283,7 +2299,9 @@ fn build_page_output_inner<'a>(
                     continue;
                 }
                 match &u.unit {
-                    Unit::Character(_) | Unit::Rectangle(_) | Unit::Form(_) => *elig = false,
+                    Unit::Character(_) | Unit::Turned(_) | Unit::Rectangle(_) | Unit::Form(_) => {
+                        *elig = false
+                    }
                     Unit::Curve(c) => {
                         if !matches!(c.kind, CurveKind::Path { .. })
                             || c.relocation_transform.is_some_and(|rm| !is_identity_cm(rm))
@@ -2348,6 +2366,16 @@ fn build_page_output_inner<'a>(
                 o,
                 false,
             )?,
+            Unit::Turned(glyph) => render_turned_glyph(
+                pools,
+                &mut gs_cache,
+                glyph,
+                emitter,
+                &page_fonts,
+                &scoped,
+                &all_encoding,
+                o,
+            )?,
             Unit::Form(f) => {
                 if let FormPayload::XobjRef {
                     name,
@@ -2410,6 +2438,82 @@ fn build_page_output_inner<'a>(
     })
 }
 
+/// Whether the page or the form of `scope` has a font under this name in the PDF being written.
+fn font_exists(o: &BuildOptions, scope: &RenderScope, font_id: Option<&str>) -> Result<bool> {
+    let available = required(o.available.as_ref(), "available font names")?;
+    let names = match scope {
+        RenderScope::PageMainStream => &available.page,
+        RenderScope::FormXobject { xobj_id } => {
+            available.forms.get(xobj_id).unwrap_or(&available.page)
+        }
+    };
+    Ok(font_id.is_some_and(|f| names.contains(f)))
+}
+
+/// Number of bytes of one character code in the font `font_id` of `scope`.
+fn encoding_in_scope(
+    font_id: Option<&str>,
+    scope: &RenderScope,
+    page: &Fonts,
+    scoped: &HashMap<XobjId, (Fonts, HashMap<String, i64>)>,
+    all: &HashMap<String, i64>,
+) -> Option<i64> {
+    let scoped_enc = match scope {
+        RenderScope::FormXobject { xobj_id } => scoped
+            .get(xobj_id)
+            .map(|(_, e)| font_id.and_then(|k| e.get(k).copied())),
+        RenderScope::PageMainStream => None,
+    };
+    scoped_enc
+        .unwrap_or_else(|| font_id.and_then(|k| page.get(k)).map(|f| f.encoding))
+        .or_else(|| font_id.and_then(|k| all.get(k).copied()))
+}
+
+/// Draws the glyph with the matrix and the font size it had.
+#[allow(clippy::too_many_arguments)]
+fn render_turned_glyph(
+    pools: &RenderPools<'_>,
+    gs_cache: &mut GsCache,
+    glyph: &TurnedGlyph,
+    emitter: &mut StreamEmitter,
+    page: &Fonts,
+    scoped: &HashMap<XobjId, (Fonts, HashMap<String, i64>)>,
+    all: &HashMap<String, i64>,
+    o: &BuildOptions,
+) -> Result<()> {
+    let font_id = Some(glyph.font_key.as_str());
+    if o.check_font_exists && !font_exists(o, &glyph.scope, font_id)? {
+        return Ok(());
+    }
+    let Some(encoding) = encoding_in_scope(font_id, &glyph.scope, page, scoped, all) else {
+        return Ok(());
+    };
+    let width = usize::try_from((encoding * 2).max(0))
+        .map_err(|_| WriterError::Invalid("encoding width".into()))?;
+    emitter.close_group();
+    let cached = gs_cache.get_or_build(pools, glyph.graphic_state)?;
+    extend_resources(&mut emitter.res, cached);
+    let out = &mut emitter.stream;
+    out.extend_from_slice(b"q ");
+    out.extend_from_slice(&cached.bytes);
+    if glyph.render_mode != SourceRenderMode::Fill {
+        append_fmt(out, format_args!(" {} Tr", glyph.render_mode.pdf_mode()));
+    }
+    out.extend_from_slice(b"\nBT ");
+    append_pdf_name(out, &glyph.font_key);
+    out.push(b' ');
+    append_number(out, glyph.font_size);
+    out.extend_from_slice(b" Tf ");
+    for value in to_matrix6(glyph.matrix) {
+        append_number(out, value);
+        out.push(b' ');
+    }
+    out.extend_from_slice(b"Tm ");
+    append_character_glyph_bytes(out, glyph.cid, width);
+    out.extend_from_slice(b" Q\n");
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 fn render_character(
     pools: &RenderPools<'_>,
@@ -2449,31 +2553,14 @@ fn render_character(
         .ok_or_else(|| WriterError::Invalid(format!("missing StyleId({})", c.style.0)))?;
     let font_id = style.font_key.as_deref();
     let mut size = required(style.font_size, "font_size")?;
-    if o.check_font_exists || debug {
-        let available = required(o.available.as_ref(), "available font names")?;
-        let names = match scope {
-            RenderScope::PageMainStream => &available.page,
-            RenderScope::FormXobject { xobj_id } => {
-                available.forms.get(xobj_id).unwrap_or(&available.page)
-            }
-        };
-        if !font_id.is_some_and(|f| names.contains(f)) {
-            emitter.flush_pending_tj();
-            return Ok(());
-        }
+    if (o.check_font_exists || debug) && !font_exists(o, scope, font_id)? {
+        emitter.flush_pending_tj();
+        return Ok(());
     }
     let encoding = if debug {
         font_id.and_then(|k| page.get(k)).map(|f| f.encoding)
     } else {
-        let scoped_enc = match scope {
-            RenderScope::FormXobject { xobj_id } => scoped
-                .get(xobj_id)
-                .map(|(_, e)| font_id.and_then(|k| e.get(k).copied())),
-            RenderScope::PageMainStream => None,
-        };
-        scoped_enc
-            .unwrap_or_else(|| font_id.and_then(|k| page.get(k)).map(|f| f.encoding))
-            .or_else(|| font_id.and_then(|k| all.get(k).copied()))
+        encoding_in_scope(font_id, scope, page, scoped, all)
     };
     // Validate encoding and width before emitting any PDF text operators (`H50`).
     let Some(encoding) = encoding else {

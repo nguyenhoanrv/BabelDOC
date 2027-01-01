@@ -78,6 +78,7 @@ impl Fonts {
         Ok(Self { mapper: loaded.mapper, styles: loaded.source_styles.into_iter().collect(), metadata: all })
     }
 
+    #[cfg(feature = "mupdf")]
     pub(crate) fn names(&self) -> impl Iterator<Item = &str> {
         self.metadata.iter().map(|(_, font)| font.font_name.as_str())
     }

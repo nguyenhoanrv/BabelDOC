@@ -311,7 +311,7 @@ mod tests {
 
     #[test]
     fn the_boxes_of_a_page_come_back() {
-        let (path, mut doc) = blank("boxes", 1);
+        let (path, doc) = blank("boxes", 1);
         let mut page = doc.find_page(0).unwrap();
         for (key, value) in [("MediaBox", "[10 20 310 420]"), ("CropBox", "[20 30 300 400]")] {
             page.dict_put(key, doc.new_object_from_str(value).unwrap()).unwrap();

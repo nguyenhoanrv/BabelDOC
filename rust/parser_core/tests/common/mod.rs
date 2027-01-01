@@ -6,7 +6,7 @@ use babeldoc_parser_core::{Config, parse};
 use lopdf::{Dictionary, Document, Object, Stream, dictionary};
 
 /// One PDF with a page for each of the contents. Each page knows the font `F1`, Helvetica, and what `more` adds to its resources.
-pub fn pdf(contents: &[&str], more: impl Fn(&mut Document, &mut Dictionary)) -> Document {
+pub fn pdf(contents: &[&str], mut more: impl FnMut(&mut Document, &mut Dictionary)) -> Document {
     let mut doc = Document::with_version("1.7");
     let descriptor = doc.add_object(dictionary! {
         "Type" => "FontDescriptor", "FontName" => "Helvetica", "Flags" => 32, "Ascent" => 718, "Descent" => -207, "ItalicAngle" => 0,

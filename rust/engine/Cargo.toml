@@ -27,4 +27,5 @@ mupdf-sys = { version = "=0.8.0", default-features = false, optional = true }
 cc = { version = "1", optional = true }
 
 [dev-dependencies]
+lopdf = { version = "=0.45.0", default-features = false }
 sha2 = "=0.11.0"

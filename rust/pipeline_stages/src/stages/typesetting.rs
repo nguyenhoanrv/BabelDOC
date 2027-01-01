@@ -2128,6 +2128,7 @@ fn adi_to_typesetting_page(
         .cloned()
         .map(|f| f.into_typesetting(None))
         .collect();
+    let turned_glyphs = page.turned_glyphs().clone();
     SplitTypesettingPage {
         page: TypesettingIrPage::new(
             page_number,
@@ -2145,6 +2146,7 @@ fn adi_to_typesetting_page(
             ungrouped_characters,
             curves,
             forms,
+            turned_glyphs,
         ),
         source_paragraphs,
     }

@@ -82,6 +82,17 @@ pub struct TextClip {
     pub ops: String,
     pub ctm: PdfMatrix,
 }
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct TurnedGlyph {
+    pub scope: RenderScope,
+    pub graphic_state: GraphicStateId,
+    pub font_key: String,
+    pub font_size: f64,
+    pub cid: i64,
+    pub matrix: PdfMatrix,
+    pub render_mode: SourceRenderMode,
+    pub render_order: RenderOrder,
+}
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
 pub struct FontStyleFlags {
     pub bold: Option<bool>,
@@ -1130,6 +1141,7 @@ pub struct ParserIrPage {
     ungrouped_characters: Vec<ParserCharacter>,
     curves: Vec<ParserCurve>,
     forms: Vec<ParserFormInstance>,
+    turned_glyphs: Vec<TurnedGlyph>,
 }
 impl ParserIrPage {
     // [INVISIBLE in Parser] no formulas / set_formulas / formulas_mut — read: allowed in StylesAndFormulas, Translation, AddDebugInformation, Typesetting, Writer; write: allowed in StylesAndFormulas (dsl: IrPage.formulas)
@@ -1149,6 +1161,7 @@ impl ParserIrPage {
         ungrouped_characters: Vec<ParserCharacter>,
         curves: Vec<ParserCurve>,
         forms: Vec<ParserFormInstance>,
+        turned_glyphs: Vec<TurnedGlyph>,
     ) -> Self {
         Self {
             page_number,
@@ -1162,6 +1175,7 @@ impl ParserIrPage {
             ungrouped_characters,
             curves,
             forms,
+            turned_glyphs,
         }
     }
     pub fn page_number(&self) -> &PageNumber {
@@ -1263,6 +1277,15 @@ impl ParserIrPage {
     pub fn set_forms(&mut self, value: Vec<ParserFormInstance>) {
         self.forms = value;
     }
+    pub fn turned_glyphs(&self) -> &Vec<TurnedGlyph> {
+        &self.turned_glyphs
+    }
+    pub fn turned_glyphs_mut(&mut self) -> &mut Vec<TurnedGlyph> {
+        &mut self.turned_glyphs
+    }
+    pub fn set_turned_glyphs(&mut self, value: Vec<TurnedGlyph>) {
+        self.turned_glyphs = value;
+    }
     pub fn into_scan_detection(
         self,
         xobjects: Vec<ScanDetectionFormXobject>,
@@ -1282,6 +1305,7 @@ impl ParserIrPage {
             ungrouped_characters,
             curves,
             forms,
+            turned_glyphs: self.turned_glyphs,
         }
     }
     pub fn into_layout_parser(
@@ -1309,6 +1333,7 @@ impl ParserIrPage {
             ungrouped_characters,
             curves,
             forms,
+            turned_glyphs: self.turned_glyphs,
         }
     }
     pub fn into_writer(
@@ -1339,6 +1364,7 @@ impl ParserIrPage {
             ungrouped_characters,
             curves,
             forms,
+            turned_glyphs: self.turned_glyphs,
         }
     }
 }
@@ -1355,6 +1381,7 @@ pub struct ScanDetectionIrPage {
     ungrouped_characters: Vec<ScanDetectionCharacter>,
     curves: Vec<ScanDetectionCurve>,
     forms: Vec<ScanDetectionFormInstance>,
+    turned_glyphs: Vec<TurnedGlyph>,
 }
 impl ScanDetectionIrPage {
     // [READ-ONLY in ScanDetection] no set_page_number / page_number_mut — write: allowed in Parser (dsl: IrPage.page_number)
@@ -1371,6 +1398,7 @@ impl ScanDetectionIrPage {
     // [INVISIBLE in ScanDetection] no paragraphs / set_paragraphs / paragraphs_mut — read: allowed in ParagraphFinder, StylesAndFormulas, Translation, AddDebugInformation, Typesetting, Writer; write: allowed in ParagraphFinder, StylesAndFormulas, Translation, Typesetting (dsl: IrPage.paragraphs)
     // [READ-ONLY in ScanDetection] no set_curves / curves_mut — write: allowed in Parser, StylesAndFormulas, Typesetting (dsl: IrPage.curves)
     // [READ-ONLY in ScanDetection] no set_forms / forms_mut — write: allowed in Parser, StylesAndFormulas, Typesetting (dsl: IrPage.forms)
+    // [READ-ONLY in ScanDetection] no set_turned_glyphs / turned_glyphs_mut — write: allowed in Parser (dsl: IrPage.turned_glyphs)
     pub fn new(
         page_number: PageNumber,
         page_object_id: PageObjectId,
@@ -1383,6 +1411,7 @@ impl ScanDetectionIrPage {
         ungrouped_characters: Vec<ScanDetectionCharacter>,
         curves: Vec<ScanDetectionCurve>,
         forms: Vec<ScanDetectionFormInstance>,
+        turned_glyphs: Vec<TurnedGlyph>,
     ) -> Self {
         Self {
             page_number,
@@ -1396,6 +1425,7 @@ impl ScanDetectionIrPage {
             ungrouped_characters,
             curves,
             forms,
+            turned_glyphs,
         }
     }
     pub fn page_number(&self) -> &PageNumber {
@@ -1443,6 +1473,9 @@ impl ScanDetectionIrPage {
     pub fn forms(&self) -> &Vec<ScanDetectionFormInstance> {
         &self.forms
     }
+    pub fn turned_glyphs(&self) -> &Vec<TurnedGlyph> {
+        &self.turned_glyphs
+    }
     pub fn into_layout_parser(
         self,
         xobjects: Vec<LayoutParserFormXobject>,
@@ -1468,6 +1501,7 @@ impl ScanDetectionIrPage {
             ungrouped_characters,
             curves,
             forms,
+            turned_glyphs: self.turned_glyphs,
         }
     }
 }
@@ -1487,6 +1521,7 @@ pub struct LayoutParserIrPage {
     ungrouped_characters: Vec<LayoutParserCharacter>,
     curves: Vec<LayoutParserCurve>,
     forms: Vec<LayoutParserFormInstance>,
+    turned_glyphs: Vec<TurnedGlyph>,
 }
 impl LayoutParserIrPage {
     // [READ-ONLY in LayoutParser] no set_page_number / page_number_mut — write: allowed in Parser (dsl: IrPage.page_number)
@@ -1499,6 +1534,7 @@ impl LayoutParserIrPage {
     // [INVISIBLE in LayoutParser] no paragraphs / set_paragraphs / paragraphs_mut — read: allowed in ParagraphFinder, StylesAndFormulas, Translation, AddDebugInformation, Typesetting, Writer; write: allowed in ParagraphFinder, StylesAndFormulas, Translation, Typesetting (dsl: IrPage.paragraphs)
     // [READ-ONLY in LayoutParser] no set_curves / curves_mut — write: allowed in Parser, StylesAndFormulas, Typesetting (dsl: IrPage.curves)
     // [READ-ONLY in LayoutParser] no set_forms / forms_mut — write: allowed in Parser, StylesAndFormulas, Typesetting (dsl: IrPage.forms)
+    // [READ-ONLY in LayoutParser] no set_turned_glyphs / turned_glyphs_mut — write: allowed in Parser (dsl: IrPage.turned_glyphs)
     pub fn new(
         page_number: PageNumber,
         page_object_id: PageObjectId,
@@ -1514,6 +1550,7 @@ impl LayoutParserIrPage {
         ungrouped_characters: Vec<LayoutParserCharacter>,
         curves: Vec<LayoutParserCurve>,
         forms: Vec<LayoutParserFormInstance>,
+        turned_glyphs: Vec<TurnedGlyph>,
     ) -> Self {
         Self {
             page_number,
@@ -1530,6 +1567,7 @@ impl LayoutParserIrPage {
             ungrouped_characters,
             curves,
             forms,
+            turned_glyphs,
         }
     }
     pub fn page_number(&self) -> &PageNumber {
@@ -1610,6 +1648,9 @@ impl LayoutParserIrPage {
     pub fn forms(&self) -> &Vec<LayoutParserFormInstance> {
         &self.forms
     }
+    pub fn turned_glyphs(&self) -> &Vec<TurnedGlyph> {
+        &self.turned_glyphs
+    }
     pub fn into_paragraph_finder(
         self,
         xobjects: Vec<ParagraphFinderFormXobject>,
@@ -1637,6 +1678,7 @@ impl LayoutParserIrPage {
             ungrouped_characters,
             curves,
             forms,
+            turned_glyphs: self.turned_glyphs,
         }
     }
 }
@@ -1657,6 +1699,7 @@ pub struct ParagraphFinderIrPage {
     ungrouped_characters: Vec<ParagraphFinderCharacter>,
     curves: Vec<ParagraphFinderCurve>,
     forms: Vec<ParagraphFinderFormInstance>,
+    turned_glyphs: Vec<TurnedGlyph>,
 }
 impl ParagraphFinderIrPage {
     // [READ-ONLY in ParagraphFinder] no set_page_number / page_number_mut — write: allowed in Parser (dsl: IrPage.page_number)
@@ -1670,6 +1713,7 @@ impl ParagraphFinderIrPage {
     // [READ-ONLY in ParagraphFinder] no set_debug_labels / debug_labels_mut — write: allowed in LayoutParser, AddDebugInformation, Typesetting (dsl: IrPage.debug_labels)
     // [READ-ONLY in ParagraphFinder] no set_curves / curves_mut — write: allowed in Parser, StylesAndFormulas, Typesetting (dsl: IrPage.curves)
     // [READ-ONLY in ParagraphFinder] no set_forms / forms_mut — write: allowed in Parser, StylesAndFormulas, Typesetting (dsl: IrPage.forms)
+    // [READ-ONLY in ParagraphFinder] no set_turned_glyphs / turned_glyphs_mut — write: allowed in Parser (dsl: IrPage.turned_glyphs)
     pub fn new(
         page_number: PageNumber,
         page_object_id: PageObjectId,
@@ -1686,6 +1730,7 @@ impl ParagraphFinderIrPage {
         ungrouped_characters: Vec<ParagraphFinderCharacter>,
         curves: Vec<ParagraphFinderCurve>,
         forms: Vec<ParagraphFinderFormInstance>,
+        turned_glyphs: Vec<TurnedGlyph>,
     ) -> Self {
         Self {
             page_number,
@@ -1703,6 +1748,7 @@ impl ParagraphFinderIrPage {
             ungrouped_characters,
             curves,
             forms,
+            turned_glyphs,
         }
     }
     pub fn page_number(&self) -> &PageNumber {
@@ -1780,6 +1826,9 @@ impl ParagraphFinderIrPage {
     pub fn forms(&self) -> &Vec<ParagraphFinderFormInstance> {
         &self.forms
     }
+    pub fn turned_glyphs(&self) -> &Vec<TurnedGlyph> {
+        &self.turned_glyphs
+    }
     pub fn into_styles_and_formulas(
         self,
         xobjects: Vec<StylesAndFormulasFormXobject>,
@@ -1808,6 +1857,7 @@ impl ParagraphFinderIrPage {
             ungrouped_characters,
             curves,
             forms,
+            turned_glyphs: self.turned_glyphs,
         }
     }
 }
@@ -1828,6 +1878,7 @@ pub struct StylesAndFormulasIrPage {
     ungrouped_characters: Vec<StylesAndFormulasCharacter>,
     curves: Vec<StylesAndFormulasCurve>,
     forms: Vec<StylesAndFormulasFormInstance>,
+    turned_glyphs: Vec<TurnedGlyph>,
 }
 impl StylesAndFormulasIrPage {
     // [READ-ONLY in StylesAndFormulas] no set_page_number / page_number_mut — write: allowed in Parser (dsl: IrPage.page_number)
@@ -1841,6 +1892,7 @@ impl StylesAndFormulasIrPage {
     // [READ-ONLY in StylesAndFormulas] no set_debug_rectangles / debug_rectangles_mut — write: allowed in LayoutParser, ParagraphFinder, AddDebugInformation, Typesetting (dsl: IrPage.debug_rectangles)
     // [READ-ONLY in StylesAndFormulas] no set_debug_labels / debug_labels_mut — write: allowed in LayoutParser, AddDebugInformation, Typesetting (dsl: IrPage.debug_labels)
     // [READ-ONLY in StylesAndFormulas] no set_ungrouped_characters / ungrouped_characters_mut — write: allowed in Parser, ScanDetection, LayoutParser, ParagraphFinder (dsl: IrPage.ungrouped_characters)
+    // [READ-ONLY in StylesAndFormulas] no set_turned_glyphs / turned_glyphs_mut — write: allowed in Parser (dsl: IrPage.turned_glyphs)
     pub fn new(
         page_number: PageNumber,
         page_object_id: PageObjectId,
@@ -1857,6 +1909,7 @@ impl StylesAndFormulasIrPage {
         ungrouped_characters: Vec<StylesAndFormulasCharacter>,
         curves: Vec<StylesAndFormulasCurve>,
         forms: Vec<StylesAndFormulasFormInstance>,
+        turned_glyphs: Vec<TurnedGlyph>,
     ) -> Self {
         Self {
             page_number,
@@ -1874,6 +1927,7 @@ impl StylesAndFormulasIrPage {
             ungrouped_characters,
             curves,
             forms,
+            turned_glyphs,
         }
     }
     pub fn page_number(&self) -> &PageNumber {
@@ -1951,6 +2005,9 @@ impl StylesAndFormulasIrPage {
     pub fn set_forms(&mut self, value: Vec<StylesAndFormulasFormInstance>) {
         self.forms = value;
     }
+    pub fn turned_glyphs(&self) -> &Vec<TurnedGlyph> {
+        &self.turned_glyphs
+    }
     pub fn into_translation(
         self,
         xobjects: Vec<TranslationFormXobject>,
@@ -1978,6 +2035,7 @@ impl StylesAndFormulasIrPage {
             ungrouped_characters,
             curves,
             forms,
+            turned_glyphs: self.turned_glyphs,
         }
     }
     pub fn into_add_debug_information(
@@ -2007,6 +2065,7 @@ impl StylesAndFormulasIrPage {
             ungrouped_characters,
             curves,
             forms,
+            turned_glyphs: self.turned_glyphs,
         }
     }
     pub fn into_typesetting(
@@ -2036,6 +2095,7 @@ impl StylesAndFormulasIrPage {
             ungrouped_characters,
             curves,
             forms,
+            turned_glyphs: self.turned_glyphs,
         }
     }
 }
@@ -2056,6 +2116,7 @@ pub struct TranslationIrPage {
     ungrouped_characters: Vec<TranslationCharacter>,
     curves: Vec<TranslationCurve>,
     forms: Vec<TranslationFormInstance>,
+    turned_glyphs: Vec<TurnedGlyph>,
 }
 impl TranslationIrPage {
     // [READ-ONLY in Translation] no set_page_number / page_number_mut — write: allowed in Parser (dsl: IrPage.page_number)
@@ -2072,6 +2133,7 @@ impl TranslationIrPage {
     // [READ-ONLY in Translation] no set_ungrouped_characters / ungrouped_characters_mut — write: allowed in Parser, ScanDetection, LayoutParser, ParagraphFinder (dsl: IrPage.ungrouped_characters)
     // [READ-ONLY in Translation] no set_curves / curves_mut — write: allowed in Parser, StylesAndFormulas, Typesetting (dsl: IrPage.curves)
     // [READ-ONLY in Translation] no set_forms / forms_mut — write: allowed in Parser, StylesAndFormulas, Typesetting (dsl: IrPage.forms)
+    // [READ-ONLY in Translation] no set_turned_glyphs / turned_glyphs_mut — write: allowed in Parser (dsl: IrPage.turned_glyphs)
     pub fn new(
         page_number: PageNumber,
         page_object_id: PageObjectId,
@@ -2088,6 +2150,7 @@ impl TranslationIrPage {
         ungrouped_characters: Vec<TranslationCharacter>,
         curves: Vec<TranslationCurve>,
         forms: Vec<TranslationFormInstance>,
+        turned_glyphs: Vec<TurnedGlyph>,
     ) -> Self {
         Self {
             page_number,
@@ -2105,6 +2168,7 @@ impl TranslationIrPage {
             ungrouped_characters,
             curves,
             forms,
+            turned_glyphs,
         }
     }
     pub fn page_number(&self) -> &PageNumber {
@@ -2164,6 +2228,9 @@ impl TranslationIrPage {
     pub fn forms(&self) -> &Vec<TranslationFormInstance> {
         &self.forms
     }
+    pub fn turned_glyphs(&self) -> &Vec<TurnedGlyph> {
+        &self.turned_glyphs
+    }
     pub fn into_add_debug_information(
         self,
         xobjects: Vec<AddDebugInformationFormXobject>,
@@ -2191,6 +2258,7 @@ impl TranslationIrPage {
             ungrouped_characters,
             curves,
             forms,
+            turned_glyphs: self.turned_glyphs,
         }
     }
     pub fn into_typesetting(
@@ -2220,6 +2288,7 @@ impl TranslationIrPage {
             ungrouped_characters,
             curves,
             forms,
+            turned_glyphs: self.turned_glyphs,
         }
     }
 }
@@ -2240,6 +2309,7 @@ pub struct AddDebugInformationIrPage {
     ungrouped_characters: Vec<AddDebugInformationCharacter>,
     curves: Vec<AddDebugInformationCurve>,
     forms: Vec<AddDebugInformationFormInstance>,
+    turned_glyphs: Vec<TurnedGlyph>,
 }
 impl AddDebugInformationIrPage {
     // [READ-ONLY in AddDebugInformation] no set_page_number / page_number_mut — write: allowed in Parser (dsl: IrPage.page_number)
@@ -2255,6 +2325,7 @@ impl AddDebugInformationIrPage {
     // [READ-ONLY in AddDebugInformation] no set_ungrouped_characters / ungrouped_characters_mut — write: allowed in Parser, ScanDetection, LayoutParser, ParagraphFinder (dsl: IrPage.ungrouped_characters)
     // [READ-ONLY in AddDebugInformation] no set_curves / curves_mut — write: allowed in Parser, StylesAndFormulas, Typesetting (dsl: IrPage.curves)
     // [READ-ONLY in AddDebugInformation] no set_forms / forms_mut — write: allowed in Parser, StylesAndFormulas, Typesetting (dsl: IrPage.forms)
+    // [READ-ONLY in AddDebugInformation] no set_turned_glyphs / turned_glyphs_mut — write: allowed in Parser (dsl: IrPage.turned_glyphs)
     pub fn new(
         page_number: PageNumber,
         page_object_id: PageObjectId,
@@ -2271,6 +2342,7 @@ impl AddDebugInformationIrPage {
         ungrouped_characters: Vec<AddDebugInformationCharacter>,
         curves: Vec<AddDebugInformationCurve>,
         forms: Vec<AddDebugInformationFormInstance>,
+        turned_glyphs: Vec<TurnedGlyph>,
     ) -> Self {
         Self {
             page_number,
@@ -2288,6 +2360,7 @@ impl AddDebugInformationIrPage {
             ungrouped_characters,
             curves,
             forms,
+            turned_glyphs,
         }
     }
     pub fn page_number(&self) -> &PageNumber {
@@ -2358,6 +2431,9 @@ impl AddDebugInformationIrPage {
     pub fn forms(&self) -> &Vec<AddDebugInformationFormInstance> {
         &self.forms
     }
+    pub fn turned_glyphs(&self) -> &Vec<TurnedGlyph> {
+        &self.turned_glyphs
+    }
     pub fn into_typesetting(
         self,
         xobjects: Vec<TypesettingFormXobject>,
@@ -2385,6 +2461,7 @@ impl AddDebugInformationIrPage {
             ungrouped_characters,
             curves,
             forms,
+            turned_glyphs: self.turned_glyphs,
         }
     }
 }
@@ -2405,6 +2482,7 @@ pub struct TypesettingIrPage {
     ungrouped_characters: Vec<TypesettingCharacter>,
     curves: Vec<TypesettingCurve>,
     forms: Vec<TypesettingFormInstance>,
+    turned_glyphs: Vec<TurnedGlyph>,
 }
 impl TypesettingIrPage {
     // [READ-ONLY in Typesetting] no set_page_number / page_number_mut — write: allowed in Parser (dsl: IrPage.page_number)
@@ -2417,6 +2495,7 @@ impl TypesettingIrPage {
     // [READ-ONLY in Typesetting] no set_formulas / formulas_mut — write: allowed in StylesAndFormulas (dsl: IrPage.formulas)
     // [READ-ONLY in Typesetting] no set_layouts / layouts_mut — write: allowed in LayoutParser, ParagraphFinder (dsl: IrPage.layouts)
     // [READ-ONLY in Typesetting] no set_ungrouped_characters / ungrouped_characters_mut — write: allowed in Parser, ScanDetection, LayoutParser, ParagraphFinder (dsl: IrPage.ungrouped_characters)
+    // [READ-ONLY in Typesetting] no set_turned_glyphs / turned_glyphs_mut — write: allowed in Parser (dsl: IrPage.turned_glyphs)
     pub fn new(
         page_number: PageNumber,
         page_object_id: PageObjectId,
@@ -2433,6 +2512,7 @@ impl TypesettingIrPage {
         ungrouped_characters: Vec<TypesettingCharacter>,
         curves: Vec<TypesettingCurve>,
         forms: Vec<TypesettingFormInstance>,
+        turned_glyphs: Vec<TurnedGlyph>,
     ) -> Self {
         Self {
             page_number,
@@ -2450,6 +2530,7 @@ impl TypesettingIrPage {
             ungrouped_characters,
             curves,
             forms,
+            turned_glyphs,
         }
     }
     pub fn page_number(&self) -> &PageNumber {
@@ -2533,6 +2614,9 @@ impl TypesettingIrPage {
     pub fn set_forms(&mut self, value: Vec<TypesettingFormInstance>) {
         self.forms = value;
     }
+    pub fn turned_glyphs(&self) -> &Vec<TurnedGlyph> {
+        &self.turned_glyphs
+    }
     pub fn into_writer(
         self,
         xobjects: Vec<WriterFormXobject>,
@@ -2560,6 +2644,7 @@ impl TypesettingIrPage {
             ungrouped_characters,
             curves,
             forms,
+            turned_glyphs: self.turned_glyphs,
         }
     }
 }
@@ -2580,6 +2665,7 @@ pub struct WriterIrPage {
     ungrouped_characters: Vec<WriterCharacter>,
     curves: Vec<WriterCurve>,
     forms: Vec<WriterFormInstance>,
+    turned_glyphs: Vec<TurnedGlyph>,
 }
 impl WriterIrPage {
     // [READ-ONLY in Writer] no set_page_number / page_number_mut — write: allowed in Parser (dsl: IrPage.page_number)
@@ -2596,6 +2682,7 @@ impl WriterIrPage {
     // [READ-ONLY in Writer] no set_ungrouped_characters / ungrouped_characters_mut — write: allowed in Parser, ScanDetection, LayoutParser, ParagraphFinder (dsl: IrPage.ungrouped_characters)
     // [READ-ONLY in Writer] no set_curves / curves_mut — write: allowed in Parser, StylesAndFormulas, Typesetting (dsl: IrPage.curves)
     // [READ-ONLY in Writer] no set_forms / forms_mut — write: allowed in Parser, StylesAndFormulas, Typesetting (dsl: IrPage.forms)
+    // [READ-ONLY in Writer] no set_turned_glyphs / turned_glyphs_mut — write: allowed in Parser (dsl: IrPage.turned_glyphs)
     pub fn new(
         page_number: PageNumber,
         page_object_id: PageObjectId,
@@ -2612,6 +2699,7 @@ impl WriterIrPage {
         ungrouped_characters: Vec<WriterCharacter>,
         curves: Vec<WriterCurve>,
         forms: Vec<WriterFormInstance>,
+        turned_glyphs: Vec<TurnedGlyph>,
     ) -> Self {
         Self {
             page_number,
@@ -2629,6 +2717,7 @@ impl WriterIrPage {
             ungrouped_characters,
             curves,
             forms,
+            turned_glyphs,
         }
     }
     pub fn page_number(&self) -> &PageNumber {
@@ -2687,6 +2776,9 @@ impl WriterIrPage {
     }
     pub fn forms(&self) -> &Vec<WriterFormInstance> {
         &self.forms
+    }
+    pub fn turned_glyphs(&self) -> &Vec<TurnedGlyph> {
+        &self.turned_glyphs
     }
 }
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]

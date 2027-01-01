@@ -30,6 +30,7 @@ pub mod object_numbers;
 mod ocr_signals;
 mod page_access;
 mod expansion;
+mod layers;
 mod pool;
 mod projection;
 mod tokens;
@@ -640,6 +641,8 @@ struct Parser {
     ungrouped_characters: Vec<ir::ParserCharacter>,
     curves: Vec<ir::ParserCurve>,
     forms: Vec<ir::ParserFormInstance>,
+    turned_glyphs: Vec<ir::TurnedGlyph>,
+    layers: layers::Layers,
     xobjects: Vec<ir::ParserFormXobject>,
     scope_path: Vec<String>,
     valid_text: Vec<Vec<String>>,
@@ -748,6 +751,7 @@ fn parse_loaded_with_diagnostics(
             serde_json::json!({"objects":pdf.objects.len(),"object_size":std::mem::size_of::<Object>(),"container_slots":slots,"unused_slots":unused_slots,"stream_bytes":stream_bytes}),
         );
     }
+    let layers = layers::Layers::new(&pdf);
     let mut p = Parser {
         pdf,
         config,
@@ -787,6 +791,8 @@ fn parse_loaded_with_diagnostics(
         ungrouped_characters: vec![],
         curves: vec![],
         forms: vec![],
+        turned_glyphs: vec![],
+        layers,
         xobjects: vec![],
         scope_path: vec![],
         valid_text: vec![],
@@ -941,6 +947,7 @@ impl Parser {
             self.ungrouped_characters.clear();
             self.curves.clear();
             self.forms.clear();
+            self.turned_glyphs.clear();
             self.xobjects.clear();
             self.scope_path.clear();
             self.legacy_cache.clear();
@@ -1012,6 +1019,7 @@ impl Parser {
                 std::mem::take(&mut self.ungrouped_characters),
                 std::mem::take(&mut self.curves),
                 std::mem::take(&mut self.forms),
+                std::mem::take(&mut self.turned_glyphs),
             );
             pages.push(page);
             observer.page_end(self.valid_text.last().unwrap())?;
@@ -1353,6 +1361,7 @@ impl Parser {
         let mut text_ops = Vec::new();
         let mut clip_text = false;
         let mut clip_ctm = ID;
+        let layers_outside = self.layers.depth();
         while let Some(oper) = lexer.operation()? {
             let op = oper.op.as_str();
             if state.in_text && op != "BT" {
@@ -1917,7 +1926,9 @@ impl Parser {
                         );
                     }
                 }
-                "MP" | "DP" | "BMC" | "BDC" | "EMC" | "BX" | "EX" => {}
+                "BMC" | "BDC" => self.layers.open(&self.pdf, resources, &args),
+                "EMC" => self.layers.close(layers_outside),
+                "MP" | "DP" | "BX" | "EX" => {}
                 _ => return Err(Error::new("UnsupportedOperatorError", op)),
             }
             if buffered.len() >= 2048 {
@@ -1925,6 +1936,7 @@ impl Parser {
             }
         }
         self.flush(&mut buffered, expansion)?;
+        self.layers.leave(layers_outside);
         Ok(())
     }
 }

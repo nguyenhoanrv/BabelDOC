@@ -42,6 +42,16 @@ impl ScopeFonts {
 pub(super) enum Buffered {
     // Projection filters these chars, but they still count toward a native batch.
     FilteredChar,
+    Turned {
+        font: String,
+        size: f64,
+        cid: i64,
+        matrix: Matrix,
+        xid: i64,
+        order: i64,
+        snap: Snapshot,
+        render_mode: ir::SourceRenderMode,
+    },
     Char {
         bbox: [f64; 4],
         size: f64,
@@ -672,25 +682,26 @@ impl Parser {
                                     .unwrap_or(1.);
                             let rotation = m[1].atan2(m[0]).to_degrees();
                             let order = self.order(); // Even filtered chars consume render order.
+                            let turned = !((-0.1..=0.1).contains(&rotation)
+                                || (89.9..=90.1).contains(&rotation));
+                            let clipped = if st.has_clip {
+                                match st.clip_bbox {
+                                    Some(cb) => {
+                                        (cb[2] - cb[0]) <= 0.1
+                                            || (cb[3] - cb[1]) <= 0.1
+                                            || !ocr_signals::boxes_intersect(cb, bbox)
+                                    }
+                                    None => true,
+                                }
+                            } else {
+                                false
+                            };
                             if (!self
                                 .config
                                 .visual_roundtrip_mode
                                 || st.mode != 3)
-                                && ((-0.1..=0.1).contains(&rotation)
-                                    || (89.9..=90.1).contains(&rotation))
+                                && !turned
                             {
-                                let clipped = if st.has_clip {
-                                    match st.clip_bbox {
-                                        Some(cb) => {
-                                            (cb[2] - cb[0]) <= 0.1
-                                                || (cb[3] - cb[1]) <= 0.1
-                                                || !ocr_signals::boxes_intersect(cb, bbox)
-                                        }
-                                        None => true,
-                                    }
-                                } else {
-                                    false
-                                };
                                 buffer.push(Buffered::Char {
                                     bbox,
                                     size,
@@ -721,6 +732,24 @@ impl Parser {
                                         clipped,
                                         occluded_by_bg: false,
                                     },
+                                })
+                            } else if turned
+                                && st.mode != 3
+                                && !clipped
+                                && !self.layers.hidden()
+                                && f.name != "UNKNOW"
+                            {
+                                buffer.push(Buffered::Turned {
+                                    font: tokens::canonical_name(
+                                        st.font.as_deref().unwrap_or(&f.name),
+                                    ),
+                                    size: st.size,
+                                    cid: cid.into(),
+                                    matrix: mul([scale, 0., 0., 1., 0., st.rise], m),
+                                    xid,
+                                    order,
+                                    snap: *snap,
+                                    render_mode,
                                 })
                             } else {
                                 buffer.push(Buffered::FilteredChar);
@@ -775,6 +804,28 @@ impl Parser {
         for item in buffer.drain(..) {
             match item {
                 Buffered::FilteredChar => continue,
+                Buffered::Turned {
+                    font,
+                    size,
+                    cid,
+                    matrix,
+                    xid,
+                    order,
+                    snap,
+                    render_mode,
+                } => {
+                    let graphic_state = self.graphic(&snap, None);
+                    self.turned_glyphs.push(ir::TurnedGlyph {
+                        scope: to_render_scope(xid),
+                        graphic_state,
+                        font_key: font,
+                        font_size: size,
+                        cid,
+                        matrix: to_pdf_matrix(matrix),
+                        render_mode,
+                        render_order: ir::RenderOrder::Original { order, sub: 0 },
+                    });
+                }
                 Buffered::Char {
                     bbox,
                     size,

@@ -250,6 +250,21 @@ enum RenderOrder {
     OcrForeground { sub: i64 },
 }
 
+/// A source glyph that is neither level nor read from bottom to top. No stage reads it as text: the writer draws it back where it was.
+#[value]
+struct TurnedGlyph {
+    pub scope: RenderScope,
+    pub graphic_state: GraphicStateId,
+    pub font_key: String,
+    /// Operand of `Tf`.
+    pub font_size: f64,
+    pub cid: i64,
+    /// Operand of `Tm`, in page coordinates.
+    pub matrix: PdfMatrix,
+    pub render_mode: SourceRenderMode,
+    pub render_order: RenderOrder,
+}
+
 /// Preserves `None` when `xref == 0` (B2).
 #[value(copy)]
 struct FontStyleFlags {
@@ -467,6 +482,10 @@ struct IrPage {
         write = [Parser, StylesAndFormulas, Typesetting],
     )]
     forms: Vec<FormInstance>,
+
+    /// Glyphs at other angles than 0 and 90 degrees.
+    #[stage(read = [FromScanDetection], write = [Parser])]
+    turned_glyphs: Vec<TurnedGlyph>,
 }
 
 #[object(generated_at = Parser)]
