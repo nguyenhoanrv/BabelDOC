@@ -907,19 +907,11 @@ impl Parser {
             });
             let raw =
                 page_access::cropbox(&self.pdf, id, &mut self.inherited_objects)?;
-            let rotate = inherited_cached(
-                &self.pdf,
-                id,
-                b"Rotate",
-                &mut self.inherited_objects,
-            )?
-                .and_then(|o| resolve(&self.pdf, o.as_ref()).ok().and_then(numeric))
-                .unwrap_or(0.) as i64;
             let mut data = Vec::new();
             if let Ok(o) = self.pdf.get_dictionary(id)?.get(b"Contents") {
                 streams(&self.pdf, o, &mut data).map_err(|e| e.at_page(n))?
             }
-            views.push((n, id, raw, rotate, resources, data));
+            views.push((n, id, raw, resources, data));
         }
         // load_page_views materializes every selected page before any backend
         // construction. Preserve its failure precedence on malformed documents.
@@ -928,20 +920,11 @@ impl Parser {
         }
         observer.start(views.len())?;
         let mut pages = Vec::new();
-        for (n, id, raw, rotate, resources, data) in views {
+        for (n, id, raw, resources, data) in views {
             observer.page_start()?;
-            let crop = if !self
-                .config
-                .visual_roundtrip_mode
-                && [90, 270].contains(&rotate.rem_euclid(360))
-            {
-                [raw[1], raw[2], raw[3], raw[0]]
-            } else {
-                raw
-            };
             self.page_number = ir::PageNumber(n as u32);
             self.page_object_id = ir::PageObjectId(id.0);
-            self.cropbox = to_bbox(crop);
+            self.cropbox = to_bbox(raw);
             self.page_fonts.clear();
             self.styles = ir::StylePool::new();
             self.ungrouped_characters.clear();
