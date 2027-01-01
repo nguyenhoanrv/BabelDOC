@@ -1261,7 +1261,6 @@ impl Typesetting {
             x += space * 4.;
         }
         for i in 0..units.len() {
-            let w = units[i].width()? * scale;
             let h = units[i].height()? * scale;
             if x == bx && units[i].is_space() {
                 continue;
@@ -1290,22 +1289,7 @@ impl Typesetting {
                     x += space * 0.5;
                 }
             }
-            let before = if english {
-                width_before(&mut units[i..], scale)?
-            } else {
-                0.
-            };
-            babeldoc_ir::known_wrong!(
-                id = "F4-wrap",
-                stage = "Typesetting",
-                summary = "Line-wrap guard checks `x + w + before > right`, double-counting the current unit width `w` already included in `width_before`",
-                stage2_note = "Fix `x + before > right` wrap double-count in M4",
-            );
-            if !units[i].is_hung_punctuation()
-                && (x + w > right
-                    || (english && x + w + before > right)
-                    || (units[i].is_cannot_appear_in_line_end_punctuation() && x + w * 2. > right))
-            {
+            if goes_to_next_line(units, i, x, right, scale, english)? {
                 x = bx;
                 if line_heights.is_empty() {
                     return Ok((vec![], false));
@@ -2276,7 +2260,30 @@ fn clamp_scale_to_mode(scale: f64, limit: f64) -> f64 {
     if scale > limit { limit } else { scale }
 }
 
-fn width_before(units: &mut [TypesettingUnit], scale: f64) -> Result<f64, StageError> {
+/// Whether the line is full before the character at `index`, which would begin at `x`.
+///
+/// A word is measured once, where it begins: if it fits there, all of it goes on this line. Asking again at each character would cut it,
+/// because the characters before and after one do not add up to exactly the same width each time.
+fn goes_to_next_line(
+    units: &mut [TypesettingUnit],
+    index: usize,
+    x: f64,
+    right: f64,
+    scale: f64,
+    english: bool,
+) -> Result<bool, StageError> {
+    if english && index > 0 && !units[index - 1].can_break_line() && !units[index].can_break_line() {
+        return Ok(false);
+    }
+    let width = units[index].width()? * scale;
+    let word = if english { word_width(&mut units[index..], scale)? } else { 0. };
+    Ok(!units[index].is_hung_punctuation()
+        && (x + width.max(word) > right
+            || (units[index].is_cannot_appear_in_line_end_punctuation() && x + width * 2. > right)))
+}
+
+/// The width of the characters from the first one on that stay together on a line; 0 when a line may break after it.
+fn word_width(units: &mut [TypesettingUnit], scale: f64) -> Result<f64, StageError> {
     if units.is_empty() || units[0].can_break_line() {
         return Ok(0.);
     }
@@ -2308,3 +2315,71 @@ fn mode(values: &[f64]) -> Result<f64, StageError> {
     Ok(counts.into_iter().find(|e| e.1 == max).unwrap().0)
 }
 
+#[cfg(test)]
+mod line_break_tests {
+    use super::*;
+
+    /// The lines of a text whose letters have the widths of a real font: `i` is narrow, `m` is wide.
+    fn lines(text: &str, right: f64, scale: f64, english: bool) -> Vec<String> {
+        let mut units: Vec<_> = text
+            .chars()
+            .map(|c| {
+                let mut unit =
+                    TypesettingUnit::empty(None, None, Some(c.into()), None, Some(10.), None, RenderScope::PageMainStream, false);
+                unit.width_cache = Some(match c {
+                    'i' | 'l' | '.' => 2.58,
+                    'm' | 'w' => 9.35,
+                    '混' | '在' | 'し' | 'て' => 10.,
+                    _ => 5.61,
+                });
+                unit
+            })
+            .collect();
+        let (mut x, mut all) = (0., vec![String::new()]);
+        for i in 0..units.len() {
+            if x == 0. && units[i].is_space() {
+                continue;
+            }
+            if goes_to_next_line(&mut units, i, x, right, scale, english).unwrap() {
+                (x, all) = (0., [all, vec![String::new()]].concat());
+                if units[i].is_space() {
+                    continue;
+                }
+            }
+            x += units[i].width().unwrap() * scale;
+            all.last_mut().unwrap().push_str(units[i].try_get_unicode().unwrap());
+        }
+        all
+    }
+
+    #[test]
+    fn no_word_is_cut_whatever_the_width_of_the_line() {
+        let text = "kinh nghiệm liên quan để tham gia, chìm dần (Ca-ri-bê) mimimi.";
+        let words: Vec<_> = text.split(' ').collect();
+        for step in 0..400 {
+            for scale in [1., 0.95, 0.7000000000000001] {
+                let found = lines(text, 62. + f64::from(step) * 0.37, scale, true);
+                let found: Vec<_> = found.iter().flat_map(|line| line.split_whitespace()).collect();
+                assert_eq!(found, words, "line {step}, scale {scale}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_word_that_just_fits_stays_on_the_line() {
+        // "li" is 5.16 wide and "m" 9.35: 14.51 in all
+        assert_eq!(lines("lim lim", 14.51 + 5.61 + 14.52, 1., true), ["lim lim"]);
+        assert_eq!(lines("lim lim", 14.51 + 5.61 + 14.50, 1., true), ["lim ", "lim"]);
+    }
+
+    #[test]
+    fn text_without_spaces_breaks_anywhere() {
+        assert_eq!(lines("混在して", 25., 1., true), ["混在", "して"]);
+    }
+
+    /// The way out when a word is longer than the line at every size.
+    #[test]
+    fn without_word_rules_a_line_is_filled() {
+        assert_eq!(lines("nnnnn", 12., 1., false), ["nn", "nn", "n"]);
+    }
+}
