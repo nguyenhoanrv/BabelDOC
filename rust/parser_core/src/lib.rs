@@ -153,6 +153,10 @@ pub struct Config {
     pub enable_graphic_element_process: bool,
     pub ocr_workaround: bool,
     pub visual_roundtrip_mode: bool,
+    /// Places the characters as 0.8.2 did: the descent of a font counts only on the first page that uses it. Glyphs too small to use
+    /// their outline, such as ".", then lie too high on later pages and may leave their paragraph. Only for a document that has to come
+    /// out with the same paragraphs as before.
+    pub first_page_descent_only: bool,
 }
 impl Default for Config {
     fn default() -> Self {
@@ -162,6 +166,7 @@ impl Default for Config {
             enable_graphic_element_process: true,
             ocr_workaround: false,
             visual_roundtrip_mode: false,
+            first_page_descent_only: false,
         }
     }
 }

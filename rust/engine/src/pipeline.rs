@@ -42,6 +42,8 @@ pub struct Settings {
     pub workers: usize,
     pub ocr_mode: OcrMode,
     pub adaptive_ocr_mask: bool,
+    /// Finds paragraphs as 0.8.2 did, for a document translated before: see [`parser::Config::first_page_descent_only`].
+    pub first_page_descent_only: bool,
     /// Leaves out characters that lie under something else.
     pub remove_occluded_text: bool,
     pub remove_non_formula_lines: bool,
@@ -68,6 +70,7 @@ impl Default for Settings {
             workers: 4,
             ocr_mode: OcrMode::Auto,
             adaptive_ocr_mask: true,
+            first_page_descent_only: false,
             remove_occluded_text: true,
             remove_non_formula_lines: false,
             split_short_lines: false,
@@ -235,7 +238,12 @@ impl Engine {
     #[cfg_attr(not(feature = "mupdf"), allow(rustdoc::broken_intra_doc_links))]
     pub fn parse(&self, prepared: &Path, hooks: &dyn Hooks) -> Result<ParserIrDocument> {
         let mut observer = Progress::start(hooks, Stage::Parse, 0)?;
-        let config = parser::Config { pages: self.settings.pages.clone(), ocr_workaround: self.is_ocr_on(), ..Default::default() };
+        let config = parser::Config {
+            pages: self.settings.pages.clone(),
+            ocr_workaround: self.is_ocr_on(),
+            first_page_descent_only: self.settings.first_page_descent_only,
+            ..Default::default()
+        };
         let parsed = parser::catch_parser_unwind(|| parser::parse_observed(prepared, config, &mut observer))
             .map_err(|e| if e.kind == CANCELLED { Cancelled.into() } else { anyhow!("{}: {}", e.kind, e.message) })?;
         cid_char::check_cid_char(&parsed.document).map_err(stage_error)?;
