@@ -172,7 +172,8 @@ fn save_small(small: &Path, out: &Path, boxes: &Boxes, options: &Finish) -> Resu
     Ok(())
 }
 
-fn subset_fonts(from: &Path, to: &Path) -> Result<()> {
+/// Writes a copy whose fonts have only the glyphs its pages use. The copy is not compressed.
+pub fn subset_fonts(from: &Path, to: &Path) -> Result<()> {
     let (from, to) = (CString::new(text(from)?)?, CString::new(text(to)?)?);
     let mut message = [0u8; 256];
     // SAFETY: the strings and the buffer live until the call returns, and the function keeps MuPDF's errors inside
