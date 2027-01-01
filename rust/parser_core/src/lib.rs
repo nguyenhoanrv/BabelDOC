@@ -154,10 +154,12 @@ pub struct Config {
     pub enable_graphic_element_process: bool,
     pub ocr_workaround: bool,
     pub visual_roundtrip_mode: bool,
-    /// Places the characters as 0.8.2 did: the descent of a font counts only on the first page that uses it. Glyphs too small to use
-    /// their outline, such as ".", then lie too high on later pages and may leave their paragraph. Only for a document that has to come
-    /// out with the same paragraphs as before.
-    pub first_page_descent_only: bool,
+    /// Places the characters as 0.8.2 did, for a document that has to come out with the same paragraphs as before:
+    /// - the descent of a font counts only on the first page that uses it. Glyphs too small to use their outline, such as ".", then lie
+    ///   too high on later pages and may leave their paragraph;
+    /// - a composite font is taken to number its glyphs like its characters. Where it does not, a letter gets the box of another one,
+    ///   and one with a low box becomes a formula.
+    pub boxes_as_before: bool,
 }
 impl Default for Config {
     fn default() -> Self {
@@ -167,7 +169,7 @@ impl Default for Config {
             enable_graphic_element_process: true,
             ocr_workaround: false,
             visual_roundtrip_mode: false,
-            first_page_descent_only: false,
+            boxes_as_before: false,
         }
     }
 }
@@ -752,6 +754,7 @@ fn parse_loaded_with_diagnostics(
         );
     }
     let layers = layers::Layers::new(&pdf);
+    let boxes_as_before = config.boxes_as_before;
     let mut p = Parser {
         pdf,
         config,
@@ -764,7 +767,7 @@ fn parse_loaded_with_diagnostics(
         pool: pool::GraphicPool::default(),
         curve_ctms: HashMap::new(),
         font_cache: HashMap::new(),
-        font_resources: fonts::FontResourceCache::default(),
+        font_resources: fonts::FontResourceCache::new(boxes_as_before),
         diagnostics,
         fallback_fonts: HashMap::new(),
         next_direct_font: 0,

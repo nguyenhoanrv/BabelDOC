@@ -42,8 +42,8 @@ pub struct Settings {
     pub workers: usize,
     pub ocr_mode: OcrMode,
     pub adaptive_ocr_mask: bool,
-    /// Finds paragraphs as 0.8.2 did, for a document translated before: see [`parser::Config::first_page_descent_only`].
-    pub first_page_descent_only: bool,
+    /// Finds the paragraphs of 0.8.2, for a document translated before: see [`parser::Config::boxes_as_before`].
+    pub boxes_as_before: bool,
     /// Leaves out characters that lie under something else.
     pub remove_occluded_text: bool,
     pub remove_non_formula_lines: bool,
@@ -70,7 +70,7 @@ impl Default for Settings {
             workers: 4,
             ocr_mode: OcrMode::Auto,
             adaptive_ocr_mask: true,
-            first_page_descent_only: false,
+            boxes_as_before: false,
             remove_occluded_text: true,
             remove_non_formula_lines: false,
             split_short_lines: false,
@@ -241,7 +241,7 @@ impl Engine {
         let config = parser::Config {
             pages: self.settings.pages.clone(),
             ocr_workaround: self.is_ocr_on(),
-            first_page_descent_only: self.settings.first_page_descent_only,
+            boxes_as_before: self.settings.boxes_as_before,
             ..Default::default()
         };
         let parsed = parser::catch_parser_unwind(|| parser::parse_observed(prepared, config, &mut observer))

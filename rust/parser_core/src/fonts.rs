@@ -109,6 +109,8 @@ type CachedWidthValue = Result<f64, &'static str>;
 
 #[derive(Default)]
 pub(crate) struct FontResourceCache {
+    /// See [`crate::Config::boxes_as_before`].
+    boxes_as_before: bool,
     decoded_streams: HashMap<ObjectId, DecodedStreamCache>,
     width_tables: HashMap<ObjectId, Arc<Vec<CachedWidthValue>>>,
     unicode_tables: HashMap<ObjectId, Option<Arc<ParsedUnicodeTable>>>,
@@ -182,6 +184,10 @@ enum OutlineFontIdentity {
 }
 
 impl FontResourceCache {
+    pub(crate) fn new(boxes_as_before: bool) -> Self {
+        Self { boxes_as_before, ..Self::default() }
+    }
+
     fn decode_font_file_object(
         &mut self,
         doc: &Document,
@@ -1831,11 +1837,35 @@ fn cid_projection_bboxes(
         return Err(FontError::FreeType("zero units_per_EM".into()));
     }
     let scale = 1000.0 / units;
-    Ok(Some(
-        (0..face.num_glyphs().max(0) as u32)
-            .map(|gid| glyph_bbox(&face, gid, scale))
-            .collect(),
-    ))
+    let boxes: Vec<_> =
+        (0..face.num_glyphs().max(0) as u32).map(|gid| glyph_bbox(&face, gid, scale)).collect();
+    if resources.boxes_as_before {
+        return Ok(Some(boxes));
+    }
+    boxes_by_cid(doc, &desc, resources, boxes).map(Some)
+}
+
+/// The boxes of the glyphs in the order of the character ids that stand for them, when the font has a table for it. Without one the two
+/// numbers are the same: FreeType itself finds the glyphs of a CID-keyed font program by character.
+fn boxes_by_cid(
+    doc: &Document,
+    font: &Dictionary,
+    resources: &FontResourceCache,
+    boxes: Vec<[f64; 4]>,
+) -> Result<Vec<[f64; 4]>, FontError> {
+    let Ok(table) = font.get(b"CIDToGIDMap") else {
+        return Ok(boxes);
+    };
+    let Some(table) = resources.decode_transient_stream_object(doc, table)? else {
+        return Ok(boxes);
+    };
+    let (glyphs, _) = table.as_chunks::<2>();
+    // The table often goes on to the last possible character, with the missing glyph for each.
+    let used = glyphs.iter().rposition(|glyph| *glyph != [0, 0]).map_or(0, |last| last + 1);
+    let box_of = |glyph: &[u8; 2]| {
+        boxes.get(usize::from(u16::from_be_bytes(*glyph))).copied().unwrap_or_default()
+    };
+    Ok(glyphs[..used].iter().map(box_of).collect())
 }
 
 /// The reference's decimal regex can create an object dependency which is not

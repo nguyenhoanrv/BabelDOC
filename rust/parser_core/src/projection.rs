@@ -335,7 +335,7 @@ impl Parser {
                 let legacy_descent = *self
                     .legacy_cache
                     .entry((identity, font_name.clone()))
-                    .or_insert(if was_cached && self.config.first_page_descent_only {
+                    .or_insert(if was_cached && self.config.boxes_as_before {
                         0.
                     } else {
                         backend.legacy_descent
@@ -430,7 +430,7 @@ impl Parser {
         for f in &fs.entries {
             let b = &f.backend;
             let is_first = self.emitted_fonts.insert((f.identity, f.name.clone()));
-            let descent = if is_first || !self.config.first_page_descent_only {
+            let descent = if is_first || !self.config.boxes_as_before {
                 f.legacy_descent
             } else {
                 0.

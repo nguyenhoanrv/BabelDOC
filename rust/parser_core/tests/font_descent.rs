@@ -10,7 +10,7 @@ const DESCENT: f64 = 0.207 * 8.0;
 
 /// The lower edge of the full stop on three pages and in a form on a fourth. It is too small to take the edge from its outline, so the
 /// descent of the font places it.
-fn lower_edges(first_page_descent_only: bool) -> Vec<f64> {
+fn lower_edges(boxes_as_before: bool) -> Vec<f64> {
     let doc = pdf(&[TEXT, TEXT, TEXT, "/Fm Do"], |doc, resources| {
         let form = dictionary! {
             "Type" => "XObject", "Subtype" => "Form", "BBox" => vec![0.into(), 0.into(), 400.into(), 300.into()],
@@ -19,8 +19,8 @@ fn lower_edges(first_page_descent_only: bool) -> Vec<f64> {
         let form = doc.add_object(Stream::new(form, TEXT.as_bytes().to_vec()));
         resources.set("XObject", dictionary! { "Fm" => form });
     });
-    let config = Config { first_page_descent_only, ..Default::default() };
-    let document = parsed_with(doc, &format!("descent-{first_page_descent_only}"), config);
+    let config = Config { boxes_as_before, ..Default::default() };
+    let document = parsed_with(doc, &format!("descent-{boxes_as_before}"), config);
     let edge = |character: &babeldoc_ir::ParserCharacter| {
         assert_eq!(text_of(character), ".");
         let ParserCharacterPayload::SourceGlyph { visual_bbox, .. } = character.payload();
