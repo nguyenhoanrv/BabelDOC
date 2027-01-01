@@ -47,6 +47,8 @@ pub struct BuildOptions {
     pub skip_form_render: bool,
     pub skip_curve_render: bool,
     pub merge_text_blocks: bool,
+    /// Merges text under a transparency too. Overlapping glyphs of one text object knock each other out, where separate ones would mix.
+    pub merge_transparent_text: bool,
     pub font_widths: Option<Arc<FontWidthMap>>,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -2648,7 +2650,7 @@ fn render_character(
 
     // Only share BT..ET when enabled for production output and no ExtGState is active
     // (PDF 32000-1:2008 §9.3.8: default TK=true knocks out overlapping glyphs within one BT..ET).
-    let merge_bt = o.merge_text_blocks && !has_extgstate;
+    let merge_bt = o.merge_text_blocks && (o.merge_transparent_text || !has_extgstate);
     emitter.ensure_character_group(preamble, merge_bt);
     if !merge_bt {
         append_character_prefix(&mut emitter.stream, font_name, size, orient, x, y);

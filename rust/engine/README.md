@@ -23,6 +23,7 @@ Each difference is one commit with its tests. When BabelDOC repairs the same thi
 | The descent of a font counts on every page | `parser_core/src/projection.rs` | `parser_core/tests/font_descent.rs` |
 | Characters of a composite font have the box of their glyph | `parser_core/src/fonts.rs`, `boxes_by_cid` | `parser_core/tests/composite_font.rs` |
 | A page with `/Rotate` 90 or 270 keeps its content | `parser_core/src/lib.rs` | `tests/rotated_pages.rs` |
+| Text under a transparency is written in lines, not one text object a character: a page is drawn faster | `merge_transparent_text` in `writer_core/src/content.rs` | `tests/transparent_text.rs` |
 
 The third and the fourth can change which characters make a paragraph. `Settings::boxes_as_before` turns both off, for a document that
 was translated with BabelDOC 0.8.2 and has to find its paragraphs again.

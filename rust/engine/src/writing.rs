@@ -42,6 +42,7 @@ impl writer::WriteAttempt for Attempt<'_> {
                 check_font_exists: checked,
                 ocr_workaround: self.ocr_workaround,
                 merge_text_blocks: true,
+                merge_transparent_text: true,
                 font_widths: widths.get(page.page_number()).cloned(),
                 ..Default::default()
             };
