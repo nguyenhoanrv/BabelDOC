@@ -2262,11 +2262,15 @@ fn clamp_scale_to_mode(scale: f64, limit: f64) -> f64 {
     if scale > limit { limit } else { scale }
 }
 
+/// How far a word that fits may seem to go past the end of its line.
+const ROUNDING: f64 = 0.1;
+
 /// Whether the line is full before the character at `index`, which would begin at `x`.
 ///
 /// A word is measured once, where it begins: if it fits there, all of it goes on this line. Asking again at each character would cut it,
 /// because the characters before and after one do not add up to exactly the same width each time. Punctuation that may hang over the end of
 /// the line says nothing about what follows it, as in ".383" after a formula: such a word is measured behind it.
+/// A word that is wider than a whole line, such as an address, is cut where it leaves the line.
 fn goes_to_next_line(
     units: &mut [TypesettingUnit],
     index: usize,
@@ -2276,7 +2280,7 @@ fn goes_to_next_line(
     english: bool,
 ) -> Result<bool, StageError> {
     if english && !units[index].can_break_line() && is_measured(&mut units[..index]) {
-        return Ok(false);
+        return Ok(x > right + ROUNDING && !units[index].is_hung_punctuation());
     }
     let width = units[index].width()? * scale;
     let word = if english { word_width(&mut units[index..], scale)? } else { 0. };
@@ -2399,6 +2403,11 @@ mod line_break_tests {
         assert_eq!(lines("混.383", 20., 1., true), ["混.", "383"]);
         assert_eq!(lines("混,corre-sponding", 90., 1., true), ["混,", "corre-sponding"]);
         assert_eq!(lines("混.383", 30., 1., true), ["混.383"]);
+    }
+
+    #[test]
+    fn a_word_wider_than_the_line_is_cut() {
+        assert_eq!(lines("nn nnnnnnnn n", 23., 1., true), ["nn ", "nnnnn", "nnn ", "n"]);
     }
 
     /// The way out when a word is longer than the line at every size.
