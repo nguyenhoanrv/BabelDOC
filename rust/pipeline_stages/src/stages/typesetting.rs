@@ -323,6 +323,24 @@ impl TypesettingUnit {
         }
     }
 
+    /// The text of this unit, or of the first character of a formula.
+    fn first_text(&self) -> &str {
+        match &self.formula {
+            Some(formula) => formula.pdf_character.first().and_then(|c| c.char_unicode.as_deref()),
+            None => self.try_get_unicode(),
+        }
+        .unwrap_or_default()
+    }
+
+    /// The text of this unit, or of the last character of a formula.
+    fn last_text(&self) -> &str {
+        match &self.formula {
+            Some(formula) => formula.pdf_character.last().and_then(|c| c.char_unicode.as_deref()),
+            None => self.try_get_unicode(),
+        }
+        .unwrap_or_default()
+    }
+
     fn cached<T: Copy>(cache: &mut Option<T>, value: impl FnOnce() -> T) -> T {
         *cache.get_or_insert_with(value)
     }
@@ -2271,6 +2289,7 @@ const ROUNDING: f64 = 0.1;
 /// because the characters before and after one do not add up to exactly the same width each time. Punctuation that may hang over the end of
 /// the line says nothing about what follows it, as in ".383" after a formula: such a word is measured behind it.
 /// A word that is wider than a whole line, such as an address, is cut where it leaves the line.
+/// A number of which a part is a formula counts as a word.
 fn goes_to_next_line(
     units: &mut [TypesettingUnit],
     index: usize,
@@ -2279,42 +2298,59 @@ fn goes_to_next_line(
     scale: f64,
     english: bool,
 ) -> Result<bool, StageError> {
-    if english && !units[index].can_break_line() && is_measured(&mut units[..index]) {
-        return Ok(x > right + ROUNDING && !units[index].is_hung_punctuation());
-    }
     let width = units[index].width()? * scale;
-    let word = if english { word_width(&mut units[index..], scale)? } else { 0. };
+    if english && is_measured(units, index) {
+        // a formula is wide enough to stick out by more than a rounding error
+        let end = if units[index].formula.is_some() { x + width } else { x };
+        return Ok(end > right + ROUNDING && !units[index].is_hung_punctuation());
+    }
+    let word = if english { word_width(units, index)? * scale } else { 0. };
     Ok(!units[index].is_hung_punctuation()
         && (x + width.max(word) > right
             || (units[index].is_cannot_appear_in_line_end_punctuation() && x + width * 2. > right)))
 }
 
-/// Whether the word that `before` ends with was measured already.
-fn is_measured(before: &mut [TypesettingUnit]) -> bool {
-    for unit in before.iter_mut().rev() {
-        if unit.can_break_line() {
-            return false;
+/// Whether no line may end before the unit at `index`: inside a word, and inside a number of which a part is a formula, as "+0" in "+0.852".
+fn stays_with_previous(units: &mut [TypesettingUnit], index: usize) -> bool {
+    let Some(before) = index.checked_sub(1) else {
+        return false;
+    };
+    let starts_with_digit = |i: usize| units.get(i).is_some_and(|u| u.first_text().starts_with(|c: char| c.is_ascii_digit()));
+    let ends_with_digit = |i: usize| units.get(i).is_some_and(|u| u.last_text().ends_with(|c: char| c.is_ascii_digit()));
+    let is_point = |i: usize| matches!(units[i].try_get_unicode(), Some("." | ","));
+    match (units[before].formula.is_some(), units[index].formula.is_some()) {
+        (false, false) => !units[before].can_break_line() && !units[index].can_break_line(),
+        (true, false) => {
+            ends_with_digit(before) && (starts_with_digit(index) || is_point(index) && starts_with_digit(index + 1))
         }
-        if !unit.is_hung_punctuation() {
+        (false, true) => {
+            starts_with_digit(index)
+                && (ends_with_digit(before) || is_point(before) && before > 0 && ends_with_digit(before - 1))
+        }
+        (true, true) => false,
+    }
+}
+
+/// Whether the word that the unit at `index` belongs to was measured before it.
+fn is_measured(units: &mut [TypesettingUnit], index: usize) -> bool {
+    let mut at = index;
+    while stays_with_previous(units, at) {
+        at -= 1;
+        if !units[at].is_hung_punctuation() {
             return true;
         }
     }
     false
 }
 
-/// The width of the characters from the first one on that stay together on a line; 0 when a line may break after it.
-fn word_width(units: &mut [TypesettingUnit], scale: f64) -> Result<f64, StageError> {
-    if units.is_empty() || units[0].can_break_line() {
-        return Ok(0.);
+/// The width of the units from `index` on that stay together on a line, at scale 1.
+fn word_width(units: &mut [TypesettingUnit], index: usize) -> Result<f64, StageError> {
+    let (mut width, mut at) = (units[index].width()?, index + 1);
+    while at < units.len() && stays_with_previous(units, at) {
+        width += units[at].width()?;
+        at += 1;
     }
-    let mut width = 0.;
-    for u in units {
-        if u.can_break_line() {
-            return Ok(width * scale);
-        }
-        width += u.width()?;
-    }
-    Ok(width * scale)
+    Ok(width)
 }
 
 fn mode(values: &[f64]) -> Result<f64, StageError> {
@@ -2339,22 +2375,52 @@ fn mode(values: &[f64]) -> Result<f64, StageError> {
 mod line_break_tests {
     use super::*;
 
+    fn letter(c: char) -> TypesettingUnit {
+        let mut unit = TypesettingUnit::empty(None, None, Some(c.into()), None, Some(10.), None, RenderScope::PageMainStream, false);
+        unit.width_cache = Some(match c {
+            'i' | 'l' | '.' => 2.58,
+            'm' | 'w' => 9.35,
+            '混' | '在' | 'し' | 'て' => 10.,
+            _ => 5.61,
+        });
+        unit
+    }
+
+    /// A formula with these characters, each 5.61 wide.
+    fn formula(text: &str) -> TypesettingUnit {
+        let area = BoundingBox { x: 0., y: 0., x2: 0., y2: 0. };
+        let characters = text.chars().map(|c| LocalCharacter {
+            source: LocalCharSource::Synthetic { original_style: StyleId(0), visual_bbox: area },
+            r#box: area,
+            visual_bbox: None,
+            pdf_style: LocalStyle { font_key: None, font_size: Some(10.), graphic_state: GraphicStateId(0) },
+            char_unicode: Some(c.into()),
+            scale: None,
+            vertical: false,
+            advance: 5.61,
+            is_debug_overlay: false,
+            is_passthrough_unit: false,
+        });
+        let formula = LocalFormula {
+            r#box: area,
+            pdf_character: characters.collect(),
+            pdf_curve: Vec::new(),
+            pdf_form: Vec::new(),
+            x_offset: 0.,
+            y_offset: 0.,
+            x_advance: 0.,
+        };
+        let mut unit = TypesettingUnit::from_formula(formula, RenderScope::PageMainStream);
+        unit.width_cache = Some(text.len() as f64 * 5.61);
+        unit
+    }
+
     /// The lines of a text whose letters have the widths of a real font: `i` is narrow, `m` is wide.
     fn lines(text: &str, right: f64, scale: f64, english: bool) -> Vec<String> {
-        let mut units: Vec<_> = text
-            .chars()
-            .map(|c| {
-                let mut unit =
-                    TypesettingUnit::empty(None, None, Some(c.into()), None, Some(10.), None, RenderScope::PageMainStream, false);
-                unit.width_cache = Some(match c {
-                    'i' | 'l' | '.' => 2.58,
-                    'm' | 'w' => 9.35,
-                    '混' | '在' | 'し' | 'て' => 10.,
-                    _ => 5.61,
-                });
-                unit
-            })
-            .collect();
+        lines_of(text.chars().map(letter).collect(), right, scale, english)
+    }
+
+    fn lines_of(mut units: Vec<TypesettingUnit>, right: f64, scale: f64, english: bool) -> Vec<String> {
         let (mut x, mut all) = (0., vec![String::new()]);
         for i in 0..units.len() {
             if x == 0. && units[i].is_space() {
@@ -2367,7 +2433,11 @@ mod line_break_tests {
                 }
             }
             x += units[i].width().unwrap() * scale;
-            all.last_mut().unwrap().push_str(units[i].try_get_unicode().unwrap());
+            let text = match &units[i].formula {
+                Some(formula) => formula.pdf_character.iter().filter_map(|c| c.char_unicode.as_deref()).collect(),
+                None => units[i].try_get_unicode().unwrap().to_owned(),
+            };
+            all.last_mut().unwrap().push_str(&text);
         }
         all
     }
@@ -2403,6 +2473,22 @@ mod line_break_tests {
         assert_eq!(lines("混.383", 20., 1., true), ["混.", "383"]);
         assert_eq!(lines("混,corre-sponding", 90., 1., true), ["混,", "corre-sponding"]);
         assert_eq!(lines("混.383", 30., 1., true), ["混.383"]);
+    }
+
+    #[test]
+    fn a_number_that_is_partly_a_formula_stays_whole() {
+        let text = |before: &str, inside: &str, behind: &str| -> Vec<_> {
+            before.chars().map(letter).chain([formula(inside)]).chain(behind.chars().map(letter)).collect()
+        };
+        for (before, inside, behind) in [("", "+0", ".852"), ("0.", "293", ""), ("", "1", "5"), ("2", "0", "")] {
+            let number = [before, inside, behind].concat();
+            let units = text(&["nn ", before].concat(), inside, behind);
+            let width: f64 = number.chars().map(|c| if c == '.' { 2.58 } else { 5.61 }).sum();
+            assert_eq!(lines_of(units, 16.83 + width - 1., 1., true), ["nn ".to_owned(), number]);
+        }
+        // the full stop of a sentence, and a number wider than the line
+        assert_eq!(lines_of(text("nn ", "x", ". n"), 26., 1., true), ["nn x.", "n"]);
+        assert_eq!(lines_of(text("nn 0.", "12345", ""), 29., 1., true), ["nn ", "0.", "12345"]);
     }
 
     #[test]
