@@ -2265,7 +2265,8 @@ fn clamp_scale_to_mode(scale: f64, limit: f64) -> f64 {
 /// Whether the line is full before the character at `index`, which would begin at `x`.
 ///
 /// A word is measured once, where it begins: if it fits there, all of it goes on this line. Asking again at each character would cut it,
-/// because the characters before and after one do not add up to exactly the same width each time.
+/// because the characters before and after one do not add up to exactly the same width each time. Punctuation that may hang over the end of
+/// the line says nothing about what follows it, as in ".383" after a formula: such a word is measured behind it.
 fn goes_to_next_line(
     units: &mut [TypesettingUnit],
     index: usize,
@@ -2274,7 +2275,7 @@ fn goes_to_next_line(
     scale: f64,
     english: bool,
 ) -> Result<bool, StageError> {
-    if english && index > 0 && !units[index - 1].can_break_line() && !units[index].can_break_line() {
+    if english && !units[index].can_break_line() && is_measured(&mut units[..index]) {
         return Ok(false);
     }
     let width = units[index].width()? * scale;
@@ -2282,6 +2283,19 @@ fn goes_to_next_line(
     Ok(!units[index].is_hung_punctuation()
         && (x + width.max(word) > right
             || (units[index].is_cannot_appear_in_line_end_punctuation() && x + width * 2. > right)))
+}
+
+/// Whether the word that `before` ends with was measured already.
+fn is_measured(before: &mut [TypesettingUnit]) -> bool {
+    for unit in before.iter_mut().rev() {
+        if unit.can_break_line() {
+            return false;
+        }
+        if !unit.is_hung_punctuation() {
+            return true;
+        }
+    }
+    false
 }
 
 /// The width of the characters from the first one on that stay together on a line; 0 when a line may break after it.
@@ -2377,6 +2391,14 @@ mod line_break_tests {
     #[test]
     fn text_without_spaces_breaks_anywhere() {
         assert_eq!(lines("混在して", 25., 1., true), ["混在", "して"]);
+    }
+
+    #[test]
+    fn a_word_behind_hanging_punctuation_goes_to_the_next_line() {
+        // 混 stands for a formula: the line may break behind it
+        assert_eq!(lines("混.383", 20., 1., true), ["混.", "383"]);
+        assert_eq!(lines("混,corre-sponding", 90., 1., true), ["混,", "corre-sponding"]);
+        assert_eq!(lines("混.383", 30., 1., true), ["混.383"]);
     }
 
     /// The way out when a word is longer than the line at every size.
